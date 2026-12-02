@@ -972,6 +972,214 @@ _CONFIGS = [
 
 if len({config.name for config in _CONFIGS}) != len(_CONFIGS):
     raise ValueError("Config names must be unique.")
+
+# BEGIN CUSTOM EXPERT LORA
+import dataclasses as _cf_dc
+import pathlib as _cf_path
+import flax.nnx as _cf_nnx
+import openpi.shared.nnx_utils as _cf_utils
+import openpi.training.optimizer as _cf_opt
+import openpi.training.weight_loaders as _cf_weights
+
+_cf_base = next(
+    c for c in _CONFIGS
+    if c.name == "pi05_libero"
+)
+
+_cf_ckpt = (
+    _cf_path.Path.home()
+    / ".cache/openpi/openpi-assets/checkpoints/pi05_libero"
+)
+
+_cf_norms = list(
+    (_cf_ckpt / "assets").rglob("norm_stats.json")
+)
+
+if len(_cf_norms) == 1:
+    _cf_asset_id = str(
+        _cf_norms[0].parent.relative_to(
+            _cf_ckpt / "assets"
+        )
+    )
+    _cf_assets = AssetsConfig(
+        assets_dir=str(_cf_ckpt / "assets"),
+        asset_id=_cf_asset_id,
+    )
+else:
+    # Keep config importable without a local checkpoint.
+    _cf_assets = _cf_base.data.assets
+
+_cf_model = _cf_dc.replace(
+    _cf_base.model,
+    paligemma_variant="gemma_2b",
+    action_expert_variant="gemma_300m_lora",
+)
+
+_cf_data = _cf_dc.replace(
+    _cf_base.data,
+    repo_id="local/pi05_spatial_cf_pilot",
+    assets=_cf_assets,
+)
+
+_cf_config = _cf_dc.replace(
+    _cf_base,
+    name="pi05_cf_expert_lora",
+    model=_cf_model,
+    data=_cf_data,
+
+    weight_loader=_cf_weights.CheckpointWeightLoader(
+        str(_cf_ckpt / "params")
+    ),
+
+    freeze_filter=_cf_nnx.Not(
+        _cf_utils.PathRegex(".*lora.*")
+    ),
+
+    batch_size=2,
+    num_workers=0,
+    num_train_steps=20,
+
+    lr_schedule=_cf_opt.CosineDecaySchedule(
+        warmup_steps=2,
+        peak_lr=2.5e-5,
+        decay_steps=20,
+        decay_lr=2.5e-6,
+    ),
+
+    optimizer=_cf_opt.AdamW(
+        clip_gradient_norm=1.0
+    ),
+
+    ema_decay=None,
+    seed=42,
+    fsdp_devices=1,
+    log_interval=1,
+    save_interval=10,
+    keep_period=10,
+    wandb_enabled=False,
+    overwrite=False,
+    resume=False,
+)
+
+_CONFIGS = [*_CONFIGS, _cf_config]
+
+# END CUSTOM EXPERT LORA
+
+
+# BEGIN MATCHED M20 LORA
+
+import dataclasses as _m20_dc
+import openpi.training.optimizer as _m20_opt
+
+_m20_base = next(
+    c for c in _CONFIGS
+    if c.name == "pi05_cf_expert_lora"
+)
+
+_m20_configs = []
+
+for _m20_name, _m20_repo in [
+    (
+        "pi05_oracle_standard_m20_lora",
+        "local/pi05_oracle_standard_m20",
+    ),
+    (
+        "pi05_oracle_cf_m20_lora",
+        "local/pi05_oracle_cf_m20",
+    ),
+]:
+
+    _m20_configs.append(
+        _m20_dc.replace(
+            _m20_base,
+
+            name=_m20_name,
+
+            data=_m20_dc.replace(
+                _m20_base.data,
+                repo_id=_m20_repo,
+            ),
+
+            batch_size=2,
+            num_workers=0,
+            num_train_steps=500,
+
+            lr_schedule=_m20_opt.CosineDecaySchedule(
+                warmup_steps=50,
+                peak_lr=2.5e-5,
+                decay_steps=500,
+                decay_lr=2.5e-6,
+            ),
+
+            log_interval=10,
+            save_interval=250,
+            keep_period=250,
+
+            seed=42,
+            ema_decay=None,
+
+            wandb_enabled=False,
+            overwrite=False,
+            resume=False,
+        )
+    )
+
+_CONFIGS = [*_CONFIGS, *_m20_configs]
+
+# END MATCHED M20 LORA
+
+
+# BEGIN M20 2000 STEPS
+
+import dataclasses as _m20k_dc
+import openpi.training.optimizer as _m20k_opt
+
+_m20k_configs = []
+
+for _m20k_old, _m20k_new in [
+    (
+        "pi05_oracle_standard_m20_lora",
+        "pi05_oracle_standard_m20_2000_lora",
+    ),
+    (
+        "pi05_oracle_cf_m20_lora",
+        "pi05_oracle_cf_m20_2000_lora",
+    ),
+]:
+
+    _m20k_base = next(
+        c for c in _CONFIGS
+        if c.name == _m20k_old
+    )
+
+    _m20k_configs.append(
+        _m20k_dc.replace(
+            _m20k_base,
+
+            name=_m20k_new,
+
+            num_train_steps=2000,
+
+            lr_schedule=_m20k_opt.CosineDecaySchedule(
+                warmup_steps=50,
+                peak_lr=2.5e-5,
+                decay_steps=2000,
+                decay_lr=2.5e-6,
+            ),
+
+            log_interval=10,
+            save_interval=500,
+            keep_period=500,
+
+            overwrite=False,
+            resume=False,
+        )
+    )
+
+_CONFIGS = [*_CONFIGS, *_m20k_configs]
+
+# END M20 2000 STEPS
+
 _CONFIGS_DICT = {config.name: config for config in _CONFIGS}
 
 

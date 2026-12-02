@@ -1,4 +1,5 @@
 import collections
+import csv
 import dataclasses
 import logging
 import math
@@ -56,6 +57,12 @@ def eval_libero(args: Args) -> None:
     logging.info(f"Task suite: {args.task_suite_name}")
 
     pathlib.Path(args.video_out_path).mkdir(parents=True, exist_ok=True)
+
+    csv_path = pathlib.Path(args.video_out_path) / "episode_results.csv"
+    with csv_path.open("w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(["task_id", "episode_id", "success", "steps", "seed"])
+
 
     if args.task_suite_name == "libero_spatial":
         max_steps = 220  # longest training demo has 193 steps
@@ -168,19 +175,31 @@ def eval_libero(args: Args) -> None:
             suffix = "success" if done else "failure"
             task_segment = task_description.replace(" ", "_")
             imageio.mimwrite(
-                pathlib.Path(args.video_out_path) / f"rollout_{task_segment}_{suffix}.mp4",
+                pathlib.Path(args.video_out_path) / f"task_{task_id:02d}_episode_{episode_idx:03d}_{suffix}.mp4",
                 [np.asarray(x) for x in replay_images],
                 fps=10,
             )
 
             # Log current results
             logging.info(f"Success: {done}")
+
+            with csv_path.open("a", newline="") as f:
+                writer = csv.writer(f)
+                writer.writerow([
+                    task_id,
+                    episode_idx,
+                    int(bool(done)),
+                    t,
+                    args.seed,
+                ])
+
             logging.info(f"# episodes completed so far: {total_episodes}")
             logging.info(f"# successes: {total_successes} ({total_successes / total_episodes * 100:.1f}%)")
 
         # Log final results
         logging.info(f"Current task success rate: {float(task_successes) / float(task_episodes)}")
         logging.info(f"Current total success rate: {float(total_successes) / float(total_episodes)}")
+        env.close()
 
     logging.info(f"Total success rate: {float(total_successes) / float(total_episodes)}")
     logging.info(f"Total episodes: {total_episodes}")
